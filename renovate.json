@@ -1,0 +1,9 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "pip-compile": {
+    "managerFilePatterns": ["/(^|/)requirements(-[a-z]+)?\\.txt$/"]
+  },
+  "pip_requirements": {
+    "enabled": false
+  }
+}
