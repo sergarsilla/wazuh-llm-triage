@@ -8,5 +8,5 @@
 #   wheels for Python 3.14 and would break installation on this environment.
 #   The fixed 384-dimension contract is preserved (all-minilm == 384 dims).
 
-qdrant-client>=1.18,<2.0   # Vector DB client (Cosine similarity search)
-requests>=2.32             # HTTP client for the Ollama and Wazuh REST APIs
+qdrant-client==1.20.0      # Vector DB client (Cosine similarity search)
+requests==2.34.2           # HTTP client for the Ollama and Wazuh REST APIs
