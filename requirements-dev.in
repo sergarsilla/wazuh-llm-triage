@@ -1,0 +1,4 @@
+# Development/test tooling (not required at runtime). Constrained to the runtime
+# lock so a test dependency can never shift a runtime pin.
+-c requirements.txt
+pytest==8.4.2
