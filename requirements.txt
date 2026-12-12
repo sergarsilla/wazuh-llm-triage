@@ -4,14 +4,14 @@ annotated-types==0.8.0
     # via pydantic
 anyio==4.16.0
     # via httpx
-certifi==2026.10.23
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
     #   requests
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
     # via requests
-grpcio==1.85.1
+grpcio==1.86.0
     # via qdrant-client
 h11==0.16.0
     # via httpcore
@@ -21,24 +21,24 @@ hpack==4.2.0
     # via h2
 httpcore==1.0.9
     # via httpx
-httpx==0.28.1
+httpx==0.29.0
     # via qdrant-client
 hyperframe==6.1.0
     # via h2
-idna==3.20
+idna==3.22
     # via
     #   anyio
     #   httpx
     #   requests
-numpy==2.5.4
+numpy==2.5.5
     # via qdrant-client
 portalocker==4.4.2
     # via qdrant-client
-protobuf==7.36.2
+protobuf==7.37.0
     # via qdrant-client
-pydantic==2.14.3
+pydantic==2.14.4
     # via qdrant-client
-pydantic-core==2.50.4
+pydantic-core==2.50.5
     # via pydantic
 qdrant-client==1.20.0
     # via -r requirements.in
