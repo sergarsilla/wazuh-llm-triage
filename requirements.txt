@@ -40,7 +40,7 @@ pydantic==2.14.3
     # via qdrant-client
 pydantic-core==2.50.4
     # via pydantic
-qdrant-client==1.20.0
+qdrant-client==1.20.1
     # via -r requirements.in
 requests==2.34.2
     # via -r requirements.in
