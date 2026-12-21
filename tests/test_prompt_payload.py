@@ -110,3 +110,37 @@ def test_prompt_view_keeps_top_features_without_an_explanation() -> None:
 
     assert "top_features" not in _prompt_view(with_explanation)["data"]["anomaly_detector"]
     assert _prompt_view(without_explanation)["data"]["anomaly_detector"]["top_features"] == features
+
+
+def test_system_prompt_explains_behaviour_history() -> None:
+    from src.llm_client import SYSTEM_PROMPT
+
+    assert "behaviour_seen_days" in SYSTEM_PROMPT
+
+
+def test_request_disables_model_thinking(monkeypatch) -> None:
+    """Reasoning models think by default; on a CPU host that multiplies latency."""
+    import json as _json
+
+    from src import llm_client as module
+
+    captured = {}
+
+    class _Response:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self):
+            return {"message": {"content": _json.dumps({
+                "false_positive": True, "real_risk_level": "LOW",
+                "technical_justification": "routine", "requires_active_response": False,
+                "suggested_mitigation_command": "", "confidence": 0.9,
+            })}}
+
+    def _post(url, json, timeout):
+        captured.update(json)
+        return _Response()
+
+    monkeypatch.setattr(module.requests, "post", _post)
+    module.OllamaSOCClient("http://ollama", "model").analyze_incident({"rule": {}}, [])
+    assert captured["think"] is False

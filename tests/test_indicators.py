@@ -14,7 +14,7 @@ from src.indicators import (
     match_indicators,
     parse_critical_indicators,
 )
-from src.pipeline import _apply_escalation_gate, _command_of
+from src.pipeline import _apply_escalation_gate, _command_of, _seen_days_of
 
 # Fetches to a loopback host: local API reads, not downloads from a remote host.
 LOOPBACK_FETCHES = [
@@ -211,3 +211,77 @@ def test_review_indicator_set_is_configurable() -> None:
 def test_routine_permission_and_firewall_reads_are_not_flagged(command: str) -> None:
     flagged = set(match_indicators(command)) & {"setuid_bit", "firewall_disabled"}
     assert not flagged
+
+
+@pytest.mark.parametrize("command", [
+    "/usr/bin/python3 -I -",
+    "/usr/bin/journalctl --vacuum-size=200M",
+    "/usr/bin/journalctl --vacuum-time=2weeks",
+])
+def test_routine_maintenance_matches_no_indicator(command: str) -> None:
+    assert match_indicators(command) == []
+
+
+@pytest.mark.parametrize("command", [
+    "journalctl --vacuum-time=1s",
+    "journalctl --vacuum-size=5M",
+    "journalctl --vacuum-files=1",
+])
+def test_wiping_the_journal_is_log_tampering(command: str) -> None:
+    assert "log_tampering" in match_indicators(command)
+
+
+def test_lowercase_interactive_flag_still_spawns_a_shell() -> None:
+    assert "interactive_shell_spawn" in match_indicators("python3 -i")
+
+
+def test_gate_trusts_a_dismissal_of_a_behaviour_seen_before() -> None:
+    """A critical indicator the detector has already seen on earlier days is a
+    review item when the LLM dismissed it, not an e-mail."""
+    indicators = match_indicators("/usr/bin/shred -u /var/log/auth.log")
+    assert _apply_escalation_gate(
+        "FALSE_POSITIVE", indicators, DEFAULT_CRITICAL_INDICATORS, seen_days=7
+    ) == "SUSPICIOUS"
+
+
+@pytest.mark.parametrize("seen_days", [None, 0])
+def test_gate_still_escalates_a_new_critical_behaviour(seen_days) -> None:
+    indicators = match_indicators("/usr/bin/shred -u /var/log/auth.log")
+    assert _apply_escalation_gate(
+        "FALSE_POSITIVE", indicators, DEFAULT_CRITICAL_INDICATORS, seen_days=seen_days
+    ) == "MALICIOUS"
+
+
+@pytest.mark.parametrize("raw,expected", [("0", 0), (3, 3), ("3", 3), (None, None), ("x", None)])
+def test_seen_days_of_tolerates_wazuh_string_coercion(raw, expected) -> None:
+    alert = {"data": {"anomaly_detector": {"behaviour_seen_days": raw}}}
+    assert _seen_days_of(alert) == expected
+
+
+@pytest.mark.parametrize("command", [
+    "journalctl --vacuum-time 1s",
+    "journalctl --vacuum-files 1",
+    "journalctl --vacuum-time='1s'",
+    "journalctl --vacuum-time=1h",
+    "journalctl --vacuum-size=10M",
+])
+def test_journal_wipe_variants_are_log_tampering(command: str) -> None:
+    assert "log_tampering" in match_indicators(command)
+
+
+@pytest.mark.parametrize("command", ["python -I -i", "python3 -u -i"])
+def test_interactive_flag_after_other_flags_spawns_a_shell(command: str) -> None:
+    assert "interactive_shell_spawn" in match_indicators(command)
+
+
+def test_gate_needs_a_long_history_before_trusting_a_dismissal() -> None:
+    indicators = match_indicators("/usr/bin/shred -u /var/log/auth.log")
+    for seen in (1, 6):
+        assert _apply_escalation_gate(
+            "FALSE_POSITIVE", indicators, DEFAULT_CRITICAL_INDICATORS, seen_days=seen
+        ) == "MALICIOUS"
+
+
+@pytest.mark.parametrize("raw", [True, 0.5, -3, "1.5", ""])
+def test_seen_days_of_rejects_malformed_values(raw) -> None:
+    assert _seen_days_of({"data": {"anomaly_detector": {"behaviour_seen_days": raw}}}) is None
