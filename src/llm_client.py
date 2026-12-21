@@ -256,6 +256,9 @@ class OllamaSOCClient:
             ],
             "stream": False,
             "format": RESPONSE_SCHEMA,
+            # Reasoning models think by default, which multiplies latency on a
+            # CPU host; models without the capability ignore false.
+            "think": False,
             # num_predict bounds the reply. The schema constrains its *shape*,
             # not its length: technical_justification is free text, so on a slow
             # CPU host one verbose verdict can spend the whole request budget and
