@@ -147,18 +147,34 @@ def _command_of(alert: Dict[str, Any]) -> str:
     return str(anomaly.get("command") or "").strip()
 
 
+def _seen_days_of(alert: Dict[str, Any]) -> "int | None":
+    """Days the detector had already seen this behaviour, or ``None`` if unknown.
+
+    Wazuh re-serialises decoded fields as strings, so ``"0"`` and ``0`` both occur.
+    """
+    anomaly = (alert.get("data") or {}).get("anomaly_detector") or {}
+    try:
+        return int(anomaly["behaviour_seen_days"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _apply_escalation_gate(
     classification: str,
     indicators: Sequence[str],
     critical_indicators: FrozenSet[str],
     review_indicators: FrozenSet[str] = frozenset(),
+    seen_days: "int | None" = None,
 ) -> str:
     """Require deterministic evidence before a verdict may reach the e-mail tier.
 
     A MALICIOUS verdict on a command matching no indicator is capped at
     SUSPICIOUS: still visible in the dashboard, but no e-mail and no active
-    response. A critical indicator escalates even when the LLM dismissed it; a
-    review indicator lifts a dismissal to SUSPICIOUS, visible but not e-mailed.
+    response. A critical indicator escalates even when the LLM dismissed it, as
+    long as the behaviour is new (or its history is unknown); one the detector
+    already saw on earlier days becomes SUSPICIOUS instead, so the LLM's
+    dismissal of a recurring behaviour is reviewed rather than e-mailed. A review
+    indicator lifts a dismissal to SUSPICIOUS, visible but not e-mailed.
 
     Callers must skip this when the alert carries no command: an absent command
     is not evidence of absent danger.
@@ -167,7 +183,7 @@ def _apply_escalation_gate(
         return "SUSPICIOUS"
     matched = set(indicators)
     if classification != "MALICIOUS" and matched & critical_indicators:
-        return "MALICIOUS"
+        return "MALICIOUS" if not seen_days else "SUSPICIOUS"
     if classification == "FALSE_POSITIVE" and matched & review_indicators:
         return "SUSPICIOUS"
     return classification
@@ -240,7 +256,11 @@ def _process_alert(
     if gate_enabled and command:
         indicators = match_indicators(command)
         gated = _apply_escalation_gate(
-            classification, indicators, critical_indicators, review_indicators
+            classification,
+            indicators,
+            critical_indicators,
+            review_indicators,
+            seen_days=_seen_days_of(alert),
         )
         if gated != classification:
             logger.info(

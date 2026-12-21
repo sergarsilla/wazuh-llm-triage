@@ -110,3 +110,9 @@ def test_prompt_view_keeps_top_features_without_an_explanation() -> None:
 
     assert "top_features" not in _prompt_view(with_explanation)["data"]["anomaly_detector"]
     assert _prompt_view(without_explanation)["data"]["anomaly_detector"]["top_features"] == features
+
+
+def test_system_prompt_explains_behaviour_history() -> None:
+    from src.llm_client import SYSTEM_PROMPT
+
+    assert "behaviour_seen_days" in SYSTEM_PROMPT
