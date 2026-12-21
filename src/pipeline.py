@@ -40,6 +40,10 @@ from .wazuh_injector import WazuhVerdictInjector
 
 logger = logging.getLogger(__name__)
 
+# Earlier days a critical behaviour must have been seen before the gate trusts
+# an LLM dismissal of it; matches the detector's critical_min_days.
+DEFAULT_TRUST_HISTORY_DAYS = 7
+
 # Sentinel pushed onto the queue to unblock the consumer on shutdown.
 _SHUTDOWN = object()
 
@@ -153,10 +157,12 @@ def _seen_days_of(alert: Dict[str, Any]) -> "int | None":
     Wazuh re-serialises decoded fields as strings, so ``"0"`` and ``0`` both occur.
     """
     anomaly = (alert.get("data") or {}).get("anomaly_detector") or {}
-    try:
-        return int(anomaly["behaviour_seen_days"])
-    except (KeyError, TypeError, ValueError):
-        return None
+    raw = anomaly.get("behaviour_seen_days")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    if isinstance(raw, str) and raw.isdigit():
+        return int(raw)
+    return None
 
 
 def _apply_escalation_gate(
@@ -165,15 +171,17 @@ def _apply_escalation_gate(
     critical_indicators: FrozenSet[str],
     review_indicators: FrozenSet[str] = frozenset(),
     seen_days: "int | None" = None,
+    trust_history_days: int = DEFAULT_TRUST_HISTORY_DAYS,
 ) -> str:
     """Require deterministic evidence before a verdict may reach the e-mail tier.
 
     A MALICIOUS verdict on a command matching no indicator is capped at
     SUSPICIOUS: still visible in the dashboard, but no e-mail and no active
     response. A critical indicator escalates even when the LLM dismissed it, as
-    long as the behaviour is new (or its history is unknown); one the detector
-    already saw on earlier days becomes SUSPICIOUS instead, so the LLM's
-    dismissal of a recurring behaviour is reviewed rather than e-mailed. A review
+    long as the behaviour is new, its history unknown, or shorter than
+    ``trust_history_days``; one the detector already saw on that many earlier
+    days becomes SUSPICIOUS instead, so the LLM's dismissal of a long-standing
+    behaviour is reviewed rather than e-mailed. A review
     indicator lifts a dismissal to SUSPICIOUS, visible but not e-mailed.
 
     Callers must skip this when the alert carries no command: an absent command
@@ -183,7 +191,8 @@ def _apply_escalation_gate(
         return "SUSPICIOUS"
     matched = set(indicators)
     if classification != "MALICIOUS" and matched & critical_indicators:
-        return "MALICIOUS" if not seen_days else "SUSPICIOUS"
+        trusted = seen_days is not None and seen_days >= trust_history_days
+        return "SUSPICIOUS" if trusted else "MALICIOUS"
     if classification == "FALSE_POSITIVE" and matched & review_indicators:
         return "SUSPICIOUS"
     return classification
@@ -200,6 +209,7 @@ def _process_alert(
     gate_enabled: bool = True,
     critical_indicators: FrozenSet[str] = DEFAULT_CRITICAL_INDICATORS,
     review_indicators: FrozenSet[str] = DEFAULT_REVIEW_INDICATORS,
+    trust_history_days: int = DEFAULT_TRUST_HISTORY_DAYS,
 ) -> None:
     """Run a single alert through RAG -> LLM -> (verdict re-injection, Active Response).
 
@@ -261,6 +271,7 @@ def _process_alert(
             critical_indicators,
             review_indicators,
             seen_days=_seen_days_of(alert),
+            trust_history_days=trust_history_days,
         )
         if gated != classification:
             logger.info(
@@ -380,6 +391,7 @@ def start_soc_pipeline(config_path: str = "config/app_config.json") -> None:
 
     gate_cfg = config.get("escalation_gate", {})
     gate_enabled = _as_bool(gate_cfg.get("enabled"), default=True)
+    trust_history_days = int(gate_cfg.get("trust_history_days", DEFAULT_TRUST_HISTORY_DAYS))
     critical_indicators = parse_critical_indicators(gate_cfg.get("critical_indicators"))
     review_indicators = parse_critical_indicators(
         gate_cfg.get("review_indicators"), default=DEFAULT_REVIEW_INDICATORS
@@ -426,6 +438,7 @@ def start_soc_pipeline(config_path: str = "config/app_config.json") -> None:
                     gate_enabled=gate_enabled,
                     critical_indicators=critical_indicators,
                     review_indicators=review_indicators,
+                    trust_history_days=trust_history_days,
                 )
             except Exception:  # noqa: BLE001 - one bad alert must not kill the loop
                 logger.exception("Failed to process alert; continuing")
